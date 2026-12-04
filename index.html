@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#11151d" />
+  <meta name="description" content="Интерактивный билет с отрывным купоном." />
+  <title>Твой билет</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #11151d;
+      --paper: #fffaf1;
+      --ink: #fff9f0;
+      --muted: rgba(255,255,255,.72);
+      --accent: #ffcf74;
+      --ticket-a: #b94d2f;
+      --ticket-b: #f38a48;
+      --ticket-c: #742d28;
+      --ticket-glow: rgba(255, 202, 132, .42);
+      --stub-ink: rgba(255,255,255,.9);
+    }
+
+    * { box-sizing: border-box; }
+    html { min-height: 100%; background: var(--bg); }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      overflow-x: hidden;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 50% 34%, rgba(80, 91, 117, .15), transparent 54%),
+        radial-gradient(circle at 12% 88%, rgba(255,255,255,.035), transparent 26%),
+        var(--bg);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .page-head {
+      width: min(100%, 560px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .eyebrow {
+      margin: 0 0 5px;
+      color: rgba(255,255,255,.48);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(20px, 5vw, 25px);
+      line-height: 1.08;
+      letter-spacing: -.045em;
+      font-weight: 850;
+    }
+    .new-ticket {
+      flex: 0 0 auto;
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 14px;
+      color: white;
+      background: rgba(255,255,255,.06);
+      font-size: 20px;
+      cursor: pointer;
+      transition: transform .18s ease, background .18s ease;
+    }
+    .new-ticket:active { transform: rotate(45deg) scale(.94); background: rgba(255,255,255,.12); }
+
+    .ticket-wrap {
+      width: min(100%, 560px);
+      perspective: 1100px;
+    }
+    .ticket {
+      position: relative;
+      isolation: isolate;
+      width: 100%;
+      aspect-ratio: 1.88 / 1;
+      min-height: 220px;
+      max-height: 310px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,.17);
+      border-radius: 24px;
+      background: linear-gradient(118deg, var(--ticket-a), var(--ticket-b) 56%, var(--ticket-c));
+      box-shadow: 0 22px 65px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.14);
+      transition: filter .3s ease, height .48s cubic-bezier(.2,.8,.2,1);
+    }
+    .ticket::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: -30% -10% 18% 24%;
+      background: radial-gradient(ellipse at 42% 38%, var(--ticket-glow), transparent 58%);
+      pointer-events: none;
+    }
+    .ticket::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      opacity: .14;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.32'/%3E%3C/svg%3E");
+      mix-blend-mode: soft-light;
+      pointer-events: none;
+    }
+
+    .main-ticket {
+      position: absolute;
+      inset: 0 0 29% 0;
+      padding: clamp(18px, 4vw, 28px) clamp(18px, 4.5vw, 30px) 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: opacity .25s ease;
+    }
+    .ticket-topline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: rgba(255,255,255,.87);
+      font-size: 10px;
+      font-weight: 850;
+      letter-spacing: .19em;
+      text-transform: uppercase;
+    }
+    .brand-mark {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+    }
+    .status {
+      padding: 6px 9px;
+      border: 1px solid rgba(255,255,255,.25);
+      border-radius: 999px;
+      color: rgba(255,255,255,.86);
+      background: rgba(255,255,255,.09);
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: .12em;
+    }
+    .ticket-title {
+      position: relative;
+      z-index: 1;
+      max-width: 76%;
+      margin: 8px 0 0;
+      color: #fffaf3;
+      font-size: clamp(25px, 6.7vw, 42px);
+      line-height: .96;
+      letter-spacing: -.055em;
+      font-weight: 950;
+      text-transform: uppercase;
+      text-wrap: balance;
+      text-shadow: 0 2px 18px rgba(50,15,8,.12);
+    }
+    .ticket-subtitle {
+      margin: 8px 0 0;
+      color: rgba(255,255,255,.75);
+      font-size: clamp(10px, 2.4vw, 12px);
+      font-weight: 600;
+      letter-spacing: .035em;
+    }
+    .ticket-meta {
+      display: flex;
+      align-items: end;
+      gap: 22px;
+      color: rgba(255,255,255,.84);
+    }
+    .meta-label {
+      display: block;
+      margin-bottom: 4px;
+      color: rgba(255,255,255,.57);
+      font-size: 8px;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .meta-value { font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+    .ticket-number { font-variant-numeric: tabular-nums; letter-spacing: .13em; }
+
+    .seal {
+      position: absolute;
+      top: 50%;
+      right: clamp(18px, 5vw, 34px);
+      width: clamp(76px, 20vw, 116px);
+      aspect-ratio: 1;
+      transform: translateY(-42%);
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.34);
+      border-radius: 50%;
+      background: rgba(255,255,255,.13);
+      box-shadow: inset 0 0 0 7px rgba(255,255,255,.045), 0 8px 22px rgba(72,20,10,.1);
+      color: rgba(255,255,255,.92);
+      text-align: center;
+    }
+    .seal::before, .seal::after {
+      content: "";
+      position: absolute;
+      inset: 8px;
+      border: 1px dashed rgba(255,255,255,.42);
+      border-radius: 50%;
+    }
+    .seal::after { inset: -5px; border-style: solid; opacity: .25; }
+    .seal-inner { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .seal-star { font-size: clamp(20px, 5vw, 28px); line-height: 1; }
+    .seal-text { font-size: 7px; font-weight: 900; letter-spacing: .17em; }
+
+    .perforation {
+      position: absolute;
+      z-index: 4;
+      left: 0;
+      right: 0;
+      bottom: 29%;
+      height: 0;
+      border-top: 2px dashed rgba(255,255,255,.72);
+      filter: drop-shadow(0 1px 1px rgba(40,10,5,.15));
+      pointer-events: none;
+    }
+    .perforation::before, .perforation::after {
+      content: "";
+      position: absolute;
+      top: -10px;
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: var(--bg);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.035);
+    }
+    .perforation::before { left: -10px; }
+    .perforation::after { right: -10px; }
+
+    .stub {
+      position: absolute;
+      z-index: 3;
+      inset: 71% 0 0;
+      padding: 0 clamp(18px, 4.5vw, 30px) 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+      transform: translateY(0) rotate(0);
+      transform-origin: 12% 0;
+      transition: transform .55s cubic-bezier(.2,.8,.2,1), opacity .45s ease;
+    }
+    .stub:active { cursor: grabbing; }
+    .stub-copy { min-width: 0; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+    .stub-overline { color: rgba(255,255,255,.57); font-size: 8px; font-weight: 850; letter-spacing: .16em; text-transform: uppercase; }
+    .stub-code { color: #fff; font-size: clamp(12px, 3.2vw, 15px); font-weight: 900; letter-spacing: .12em; white-space: nowrap; }
+    .tear-button {
+      flex: 0 0 auto;
+      min-width: 112px;
+      min-height: 38px;
+      padding: 0 15px;
+      border: 1px solid rgba(255,255,255,.24);
+      border-radius: 999px;
+      color: #4a2118;
+      background: var(--paper);
+      box-shadow: 0 5px 15px rgba(47,12,5,.14);
+      font: inherit;
+      font-size: 9px;
+      font-weight: 950;
+      letter-spacing: .11em;
+      cursor: pointer;
+      transition: transform .16s ease, box-shadow .16s ease;
+    }
+    .tear-button:active { transform: scale(.96); box-shadow: 0 2px 8px rgba(47,12,5,.12); }
+
+    .ticket.is-torn {
+      min-height: 0;
+      max-height: none;
+      aspect-ratio: auto;
+      clip-path: polygon(0 0, 100% 0, 100% 97%, 96% 100%, 92% 97%, 88% 100%, 84% 97%, 80% 100%, 76% 97%, 72% 100%, 68% 97%, 64% 100%, 60% 97%, 56% 100%, 52% 97%, 48% 100%, 44% 97%, 40% 100%, 36% 97%, 32% 100%, 28% 97%, 24% 100%, 20% 97%, 16% 100%, 12% 97%, 8% 100%, 4% 97%, 0 100%);
+    }
+    .ticket.is-torn .main-ticket { inset: 0; }
+    .ticket.is-torn .stub {
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(34px, 190px) rotate(13deg);
+    }
+    .ticket.is-torn .main-ticket { opacity: 1; }
+    .ticket.is-torn .perforation { opacity: 0; }
+    .ticket.is-torn .ticket { filter: brightness(1.05); }
+
+    .hint {
+      width: min(100%, 560px);
+      margin: 0;
+      color: rgba(255,255,255,.55);
+      font-size: 11px;
+      line-height: 1.5;
+      text-align: center;
+    }
+    .hint strong { color: rgba(255,255,255,.83); font-weight: 750; }
+    .after-tear {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      color: rgba(255,255,255,.78);
+      font-size: 12px;
+      text-align: center;
+    }
+    .after-tear.visible { display: flex; }
+    .after-tear button {
+      padding: 9px 13px;
+      border: 1px solid rgba(255,255,255,.15);
+      border-radius: 999px;
+      color: white;
+      background: rgba(255,255,255,.08);
+      font: inherit;
+      font-weight: 750;
+      cursor: pointer;
+    }
+    .footer-note {
+      margin-top: 2px;
+      color: rgba(255,255,255,.27);
+      font-size: 9px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 390px) {
+      body { padding-inline: 12px; gap: 16px; }
+      .ticket { min-height: 205px; border-radius: 20px; }
+      .main-ticket { padding-top: 17px; }
+      .ticket-title { max-width: 72%; font-size: clamp(23px, 7vw, 29px); }
+      .seal { right: 15px; width: 70px; }
+      .ticket-meta { gap: 14px; }
+      .tear-button { min-width: 100px; padding-inline: 11px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="page-head">
+    <div>
+      <p class="eyebrow">Твой персональный пропуск</p>
+      <h1>Билет готов</h1>
+    </div>
+    <button class="new-ticket" id="newTicket" type="button" aria-label="Сгенерировать новый билет" title="Новый билет">↻</button>
+  </header>
+
+  <main class="ticket-wrap">
+    <section class="ticket" id="ticket" aria-label="Интерактивный билет">
+      <div class="main-ticket">
+        <div class="ticket-topline">
+          <div class="brand"><span class="brand-mark"></span> SPECIAL ACCESS</div>
+          <span class="status">VALID TICKET</span>
+        </div>
+
+        <div>
+          <p class="ticket-title">ТВОЙ<br>БИЛЕТ</p>
+          <p class="ticket-subtitle">Сохрани этот момент. Он только твой.</p>
+        </div>
+
+        <div class="ticket-meta">
+          <div>
+            <span class="meta-label">Номер билета</span>
+            <span class="meta-value ticket-number" id="ticketNumber">№ 048 291</span>
+          </div>
+          <div>
+            <span class="meta-label">Дата выпуска</span>
+            <span class="meta-value" id="ticketDate">04 ДЕК 2026</span>
+          </div>
+        </div>
+
+        <div class="seal" aria-hidden="true">
+          <div class="seal-inner"><span class="seal-star">✦</span><span class="seal-text">ADMIT ONE</span></div>
+        </div>
+      </div>
+
+      <div class="perforation" aria-hidden="true"></div>
+
+      <div class="stub" id="stub" aria-label="Отрывной купон. Потяни вниз, чтобы оторвать.">
+        <div class="stub-copy">
+          <span class="stub-overline">Отрывная часть</span>
+          <span class="stub-code" id="stubCode">ADMIT · 048 291</span>
+        </div>
+        <button class="tear-button" id="tearButton" type="button">ОТОРВАТЬ</button>
+      </div>
+    </section>
+  </main>
+
+  <p class="hint" id="hint"><strong>Потяни нижнюю часть вниз</strong> или нажми «Оторвать» по пунктирной линии.</p>
+  <div class="after-tear" id="afterTear" role="status" aria-live="polite">
+    <span>Купон успешно оторван</span>
+    <button id="againButton" type="button">Новый билет ↻</button>
+  </div>
+  <div class="footer-note">ONE TICKET · ONE MOMENT</div>
+
+  <script>
+    (() => {
+      const ticket = document.getElementById('ticket');
+      const stub = document.getElementById('stub');
+      const tearButton = document.getElementById('tearButton');
+      const newTicketButton = document.getElementById('newTicket');
+      const againButton = document.getElementById('againButton');
+      const hint = document.getElementById('hint');
+      const afterTear = document.getElementById('afterTear');
+      const ticketNumber = document.getElementById('ticketNumber');
+      const stubCode = document.getElementById('stubCode');
+      const ticketDate = document.getElementById('ticketDate');
+
+      // Можно менять диапазон оттенков или добавить свои палитры.
+      function randomColor() {
+        const hue = Math.floor(Math.random() * 360);
+        const secondHue = (hue + 24 + Math.floor(Math.random() * 24)) % 360;
+        const deepHue = (hue + 350) % 360;
+        document.documentElement.style.setProperty('--ticket-a', `hsl(${hue} 66% 39%)`);
+        document.documentElement.style.setProperty('--ticket-b', `hsl(${secondHue} 82% 61%)`);
+        document.documentElement.style.setProperty('--ticket-c', `hsl(${deepHue} 62% 25%)`);
+        document.documentElement.style.setProperty('--ticket-glow', `hsla(${(hue + 35) % 360}, 100%, 82%, .46)`);
+        document.documentElement.style.setProperty('--accent', `hsl(${(hue + 52) % 360} 100% 80%)`);
+      }
+
+      function makeTicketNumber() {
+        return String(Math.floor(100000 + Math.random() * 900000)).replace(/(\d{3})(\d{3})/, '$1 $2');
+      }
+
+      function initTicket() {
+        randomColor();
+        const number = makeTicketNumber();
+        ticketNumber.textContent = `№ ${number}`;
+        stubCode.textContent = `ADMIT · ${number}`;
+        const now = new Date();
+        ticketDate.textContent = new Intl.DateTimeFormat('ru-RU', {
+          day: '2-digit', month: 'short', year: 'numeric'
+        }).format(now).replace('.', '').toUpperCase();
+        ticket.classList.remove('is-torn');
+        ticket.style.height = '';
+        stub.style.transform = '';
+        stub.style.opacity = '';
+        hint.hidden = false;
+        afterTear.classList.remove('visible');
+      }
+
+      function tearOff() {
+        if (ticket.classList.contains('is-torn')) return;
+        const tornHeight = ticket.getBoundingClientRect().height * 0.71;
+        ticket.classList.add('is-torn');
+        hint.hidden = true;
+        window.setTimeout(() => {
+          ticket.style.height = `${tornHeight}px`;
+          afterTear.classList.add('visible');
+        }, 430);
+        if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.HapticFeedback) {
+          window.Telegram.WebApp.HapticFeedback.impactOccurred('medium');
+        }
+      }
+
+      // Купон можно оторвать кнопкой или потянуть вниз пальцем/мышью.
+      let dragStartY = 0;
+      let dragY = 0;
+      let dragging = false;
+
+      stub.addEventListener('pointerdown', (event) => {
+        if (event.target.closest('button') || ticket.classList.contains('is-torn')) return;
+        dragging = true;
+        dragStartY = event.clientY;
+        dragY = 0;
+        stub.setPointerCapture(event.pointerId);
+        stub.style.transition = 'none';
+      });
+
+      stub.addEventListener('pointermove', (event) => {
+        if (!dragging) return;
+        dragY = Math.max(0, Math.min(150, event.clientY - dragStartY));
+        stub.style.transform = `translateY(${dragY}px) rotate(${dragY * .035}deg)`;
+      });
+
+      function finishDrag() {
+        if (!dragging) return;
+        dragging = false;
+        stub.style.transition = '';
+        if (dragY > 34) {
+          stub.style.transform = '';
+          tearOff();
+        } else {
+          stub.style.transform = '';
+        }
+      }
+      stub.addEventListener('pointerup', finishDrag);
+      stub.addEventListener('pointercancel', finishDrag);
+      tearButton.addEventListener('click', tearOff);
+      newTicketButton.addEventListener('click', initTicket);
+      againButton.addEventListener('click', initTicket);
+
+      // Telegram Mini App: страница также работает как обычный сайт.
+      if (window.Telegram && window.Telegram.WebApp) {
+        const webApp = window.Telegram.WebApp;
+        webApp.ready();
+        webApp.expand();
+        try { webApp.setBackgroundColor('#11151d'); } catch (_) {}
+      }
+
+      initTicket();
+    })();
+  </script>
+</body>
+</html>
